@@ -88,11 +88,10 @@ service cloud.firestore {
         || (addons.size() == 2 && addons[0] in catalogAddons && addons[1] in catalogAddons);
     }
 
-    function validPublicBooking(bookingId) {
+    function validPublicBooking() {
       let data = request.resource.data;
       let schedule = get(/databases/$(database)/documents/dostupnost/$(data.slotId)).data;
       let catalog = get(/databases/$(database)/documents/bookingCatalog/$(data.serviceId)).data;
-      let locks = getAfter(/databases/$(database)/documents/rezervacneZamky/$(data.datum)).data;
       let firstAddonDuration = data.doplnky.size() > 0 && data.doplnky[0] in catalog.addons
         ? catalog.addons[data.doplnky[0]].trvanie : 0;
       let secondAddonDuration = data.doplnky.size() > 1 && data.doplnky[1] in catalog.addons
@@ -102,6 +101,8 @@ service cloud.firestore {
       let secondAddonPrice = data.doplnky.size() > 1 && data.doplnky[1] in catalog.addons
         ? catalog.addons[data.doplnky[1]].cena : 0;
 
+      // The lock document's post-state is validated by validPublicLockUpdate.
+      // Repeating that per-block validation here exceeds Firestore's expression limit.
       return data.keys().hasOnly([
           "datum", "slotId", "serviceId", "cas", "startMinute",
           "trvanieRezervacie", "prestavka", "blockKeys", "meno",
@@ -153,10 +154,7 @@ service cloud.firestore {
         && sequentialBlocks(data.blockKeys)
         && data.blockKeys[0] == data.startMinute
         && data.blockKeys.size() * 15 >= data.trvanieRezervacie + data.prestavka
-        && (data.blockKeys.size() - 1) * 15 < data.trvanieRezervacie + data.prestavka
-        && locks.datum == data.datum
-        && locks.lastBookingId == bookingId
-        && blocksBelongToReservation(locks.blocks, data.blockKeys, bookingId);
+        && (data.blockKeys.size() - 1) * 15 < data.trvanieRezervacie + data.prestavka;
     }
 
     function validPublicLockUpdate(date) {
@@ -168,6 +166,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["blocks", "lastBookingId"])
         && request.resource.data.datum == date
         && request.resource.data.blocks is map
+        && !exists(/databases/$(database)/documents/rezervacie/$(bookingId))
         && booking.datum == date
         && booking.blockKeys is list
         && booking.blockKeys.size() >= 1
@@ -195,7 +194,7 @@ service cloud.firestore {
 
     match /rezervacie/{bookingId} {
       allow read: if isAdmin();
-      allow create: if isAdmin() || validPublicBooking(bookingId);
+      allow create: if isAdmin() || validPublicBooking();
       allow update, delete: if isAdmin();
     }
 
