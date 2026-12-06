@@ -88,10 +88,11 @@ service cloud.firestore {
         || (addons.size() == 2 && addons[0] in catalogAddons && addons[1] in catalogAddons);
     }
 
-    function validPublicBooking() {
+    function validPublicBooking(bookingId) {
       let data = request.resource.data;
       let schedule = get(/databases/$(database)/documents/dostupnost/$(data.slotId)).data;
       let catalog = get(/databases/$(database)/documents/bookingCatalog/$(data.serviceId)).data;
+      let locks = getAfter(/databases/$(database)/documents/rezervacneZamky/$(data.datum)).data;
       let firstAddonDuration = data.doplnky.size() > 0 && data.doplnky[0] in catalog.addons
         ? catalog.addons[data.doplnky[0]].trvanie : 0;
       let secondAddonDuration = data.doplnky.size() > 1 && data.doplnky[1] in catalog.addons
@@ -154,7 +155,9 @@ service cloud.firestore {
         && sequentialBlocks(data.blockKeys)
         && data.blockKeys[0] == data.startMinute
         && data.blockKeys.size() * 15 >= data.trvanieRezervacie + data.prestavka
-        && (data.blockKeys.size() - 1) * 15 < data.trvanieRezervacie + data.prestavka;
+        && (data.blockKeys.size() - 1) * 15 < data.trvanieRezervacie + data.prestavka
+        && locks.datum == data.datum
+        && locks.lastBookingId == bookingId;
     }
 
     function validPublicLockUpdate(date) {
@@ -194,7 +197,7 @@ service cloud.firestore {
 
     match /rezervacie/{bookingId} {
       allow read: if isAdmin();
-      allow create: if isAdmin() || validPublicBooking();
+      allow create: if isAdmin() || validPublicBooking(bookingId);
       allow update, delete: if isAdmin();
     }
 
